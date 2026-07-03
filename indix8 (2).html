@@ -1,0 +1,1200 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>نظام مطابقة وتشخيص البطاقات</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Excel / CSV -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <!-- PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc =
+                "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        }
+    </script>
+
+    <style>
+        * {
+            font-family: "Cairo", sans-serif;
+        }
+
+        body {
+            background:
+                radial-gradient(circle at top left, #e0f2fe 0, transparent 30%),
+                radial-gradient(circle at bottom right, #ede9fe 0, transparent 30%),
+                #f8fafc;
+        }
+
+        .glass {
+            background: rgba(255,255,255,0.82);
+            backdrop-filter: blur(14px);
+            border: 1px solid rgba(226,232,240,0.9);
+        }
+
+        .step-number {
+            width: 34px;
+            height: 34px;
+            border-radius: 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            color: white;
+            box-shadow: 0 8px 18px rgba(15,23,42,0.12);
+        }
+
+        .native-file {
+            width: 100%;
+            padding: 18px;
+            border: 2px dashed #93c5fd;
+            border-radius: 18px;
+            background: #eff6ff;
+            cursor: pointer;
+            color: #1e40af;
+            font-weight: 700;
+        }
+
+        .native-file:hover {
+            background: #dbeafe;
+            border-color: #2563eb;
+        }
+
+        .soft-card {
+            border-radius: 22px;
+            box-shadow: 0 18px 45px rgba(15,23,42,0.08);
+        }
+
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .table-wrap {
+            overflow: auto;
+            max-height: 58vh;
+        }
+
+        table th {
+            position: sticky;
+            top: 0;
+            background: #f8fafc;
+            z-index: 5;
+        }
+
+        .unused-row {
+            background: #fff1f2;
+        }
+
+        .badge-unused {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+            padding: 5px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 800;
+        }
+
+        .badge-active {
+            background: #dcfce7;
+            color: #166534;
+            border: 1px solid #bbf7d0;
+            padding: 5px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 800;
+        }
+
+        .badge-missing {
+            background: #f1f5f9;
+            color: #64748b;
+            border: 1px solid #e2e8f0;
+            padding: 5px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 800;
+        }
+
+        .loader {
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+            border: 4px solid #dbeafe;
+            border-top-color: #2563eb;
+            animation: spin .8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 999px;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen text-slate-800">
+
+<header class="max-w-7xl mx-auto px-4 py-6">
+    <div class="glass rounded-[28px] px-6 py-5 flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
+        <div>
+            <h1 class="text-2xl md:text-3xl font-extrabold text-slate-900">
+                نظام مطابقة وتشخيص البطاقات
+            </h1>
+            <p class="text-sm text-slate-500 mt-1">
+                مطابقة المستخدمين مع كلمات المرور + كشف البطاقات غير المستخدمة + تصدير Excel
+            </p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+            <span class="pill bg-blue-100 text-blue-700">Excel</span>
+            <span class="pill bg-red-100 text-red-700">PDF</span>
+            <span class="pill bg-green-100 text-green-700">CSV</span>
+            <span class="pill bg-purple-100 text-purple-700">Package</span>
+        </div>
+    </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 pb-14 space-y-8">
+
+    <!-- STEP 1 -->
+    <section class="glass soft-card p-6">
+        <div class="flex items-center gap-3 mb-5">
+            <span class="step-number bg-blue-600">1</span>
+            <div>
+                <h2 class="text-xl font-extrabold">رفع ملف البطاقات الرئيسي</h2>
+                <p class="text-sm text-slate-500">
+                    هذا الملف يحتوي على المستخدمين، تاريخ الإنشاء، الحزمة، تاريخ أول اتصال، والاستهلاك.
+                </p>
+            </div>
+        </div>
+
+        <input id="mainFileInput" type="file" class="native-file"
+               accept=".xlsx,.xls,.csv,.txt,.pdf">
+
+        <div id="mainFileInfo" class="hidden mt-4 rounded-2xl bg-blue-50 border border-blue-200 p-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                    <p class="font-extrabold text-blue-800" id="mainFileName">-</p>
+                    <p class="text-sm text-blue-600" id="mainFileRows">-</p>
+                </div>
+
+                <button id="toggleHeaderBtn"
+                        class="px-4 py-2 bg-white border border-blue-200 rounded-xl text-sm font-bold text-blue-700 hover:bg-blue-100">
+                    استخدام الصف الأول كبيانات
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ANALYSIS -->
+    <section id="analysisSection" class="hidden glass soft-card p-6 space-y-6">
+        <div class="flex items-center gap-3">
+            <span class="step-number bg-indigo-600">2</span>
+            <div>
+                <h2 class="text-xl font-extrabold">تحليل الأعمدة واختيار الشروط</h2>
+                <p class="text-sm text-slate-500">
+                    اختر الأعمدة المطلوبة قبل رفع ملفات كلمات المرور.
+                </p>
+            </div>
+        </div>
+
+        <!-- columns summary -->
+        <div>
+            <h3 class="font-extrabold mb-3">الأعمدة المكتشفة</h3>
+            <div id="columnsBadges" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- config grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+
+            <!-- username -->
+            <div class="rounded-3xl bg-emerald-50 border border-emerald-200 p-5">
+                <div class="mb-3">
+                    <h3 class="font-extrabold text-emerald-900">اسم المستخدم</h3>
+                    <p class="text-xs text-emerald-700">العمود الذي سيتم مطابقته مع ملفات الباسورد.</p>
+                </div>
+                <select id="userCol" class="w-full rounded-xl border-emerald-300 p-3 font-bold bg-white">
+                    <option value="">اختر عمود المستخدم</option>
+                </select>
+            </div>
+
+            <!-- date -->
+            <div class="rounded-3xl bg-amber-50 border border-amber-200 p-5">
+                <div class="mb-3">
+                    <h3 class="font-extrabold text-amber-900">تاريخ الإنشاء</h3>
+                    <p class="text-xs text-amber-700">يُستخدم لتحديد الفترة الزمنية المطلوبة.</p>
+                </div>
+
+                <select id="dateCol" class="w-full rounded-xl border-amber-300 p-3 font-bold bg-white mb-4">
+                    <option value="">بدون فلترة تاريخ</option>
+                </select>
+
+                <div id="dateBox" class="hidden space-y-3">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-amber-800 mb-1">من تاريخ</label>
+                            <input id="dateFrom" type="date" class="w-full rounded-xl border-amber-300 p-2 bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-amber-800 mb-1">إلى تاريخ</label>
+                            <input id="dateTo" type="date" class="w-full rounded-xl border-amber-300 p-2 bg-white">
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <button data-range="week" class="quick-date px-3 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-bold text-amber-800 hover:bg-amber-100">
+                            أسبوع
+                        </button>
+                        <button data-range="month" class="quick-date px-3 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-bold text-amber-800 hover:bg-amber-100">
+                            شهر
+                        </button>
+                        <button data-range="quarter" class="quick-date px-3 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-bold text-amber-800 hover:bg-amber-100">
+                            3 أشهر
+                        </button>
+                        <button data-range="all" class="quick-date px-3 py-1.5 bg-amber-500 text-white rounded-xl text-xs font-bold hover:bg-amber-600">
+                            كل الفترة
+                        </button>
+                    </div>
+
+                    <div id="datePreviewCount" class="rounded-xl bg-white border border-amber-200 p-2 text-center text-sm font-extrabold text-amber-900">
+                        -
+                    </div>
+                </div>
+            </div>
+
+            <!-- package -->
+            <div class="rounded-3xl bg-purple-50 border border-purple-200 p-5">
+                <div class="mb-3">
+                    <h3 class="font-extrabold text-purple-900">نوع الحزمة Package</h3>
+                    <p class="text-xs text-purple-700">سيتم إظهاره في النتائج والتصدير.</p>
+                </div>
+                <select id="packageCol" class="w-full rounded-xl border-purple-300 p-3 font-bold bg-white">
+                    <option value="">بدون حزمة</option>
+                </select>
+
+                <div id="packageStats" class="mt-4 hidden max-h-40 overflow-auto rounded-xl bg-white border border-purple-200 p-3 text-xs space-y-1"></div>
+            </div>
+
+            <!-- first connection -->
+            <div class="rounded-3xl bg-rose-50 border border-rose-200 p-5">
+                <div class="mb-3">
+                    <h3 class="font-extrabold text-rose-900">تاريخ أول اتصال</h3>
+                    <p class="text-xs text-rose-700">
+                        لكي تكون البطاقة غير مستخدمة يجب أن يكون فارغًا.
+                    </p>
+                </div>
+                <select id="firstConnCol" class="w-full rounded-xl border-rose-300 p-3 font-bold bg-white">
+                    <option value="">اختر عمود تاريخ أول اتصال</option>
+                    <option value="__IGNORE__">تجاهل الشرط</option>
+                </select>
+            </div>
+
+            <!-- consumption -->
+            <div class="rounded-3xl bg-red-50 border border-red-200 p-5">
+                <div class="mb-3">
+                    <h3 class="font-extrabold text-red-900">الاستهلاك</h3>
+                    <p class="text-xs text-red-700">
+                        لكي تكون البطاقة غير مستخدمة يجب أن يكون فارغًا أو 0.
+                    </p>
+                </div>
+                <select id="consumptionCol" class="w-full rounded-xl border-red-300 p-3 font-bold bg-white">
+                    <option value="">اختر عمود الاستهلاك</option>
+                    <option value="__IGNORE__">تجاهل الشرط</option>
+                </select>
+            </div>
+
+            <!-- condition summary -->
+            <div class="rounded-3xl bg-slate-900 text-white p-5">
+                <h3 class="font-extrabold mb-2">تعريف غير مستخدمة</h3>
+                <ul class="text-sm text-slate-200 space-y-2">
+                    <li>1. تاريخ أول اتصال = فارغ</li>
+                    <li>2. الاستهلاك = فارغ أو 0</li>
+                    <li>3. تاريخ الإنشاء ضمن الفترة المحددة</li>
+                </ul>
+
+                <button id="applyConfigBtn"
+                        class="mt-5 w-full px-5 py-3 rounded-2xl bg-white text-slate-900 font-extrabold hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                        disabled>
+                    تطبيق الإعدادات
+                </button>
+            </div>
+        </div>
+
+        <!-- preview table -->
+        <div>
+            <h3 class="font-extrabold mb-3">معاينة أول 10 صفوف</h3>
+            <div class="table-wrap rounded-2xl border border-slate-200 bg-white">
+                <table class="w-full text-sm">
+                    <thead id="previewHead"></thead>
+                    <tbody id="previewBody" class="divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- STEP PASSWORD -->
+    <section id="passwordSection" class="hidden glass soft-card p-6">
+        <div class="flex items-center gap-3 mb-5">
+            <span class="step-number bg-violet-600">3</span>
+            <div>
+                <h2 class="text-xl font-extrabold">رفع ملفات كلمات المرور</h2>
+                <p class="text-sm text-slate-500">
+                    يجب أن تحتوي الملفات على عمود Username وعمود Password. يتم استخدام أول عمودين تلقائيًا.
+                </p>
+            </div>
+        </div>
+
+        <input id="passwordFilesInput" type="file" class="native-file"
+               accept=".xlsx,.xls,.csv,.txt,.pdf" multiple>
+
+        <div id="passwordFilesList" class="hidden mt-4 rounded-2xl bg-violet-50 border border-violet-200 p-4 space-y-2"></div>
+
+        <div class="mt-6 flex justify-end">
+            <button id="runBtn"
+                    class="px-7 py-3 rounded-2xl bg-violet-600 text-white font-extrabold hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                    disabled>
+                بدء المطابقة والتشخيص
+            </button>
+        </div>
+    </section>
+
+    <!-- RESULTS -->
+    <section id="resultsSection" class="hidden glass soft-card overflow-hidden">
+        <div class="bg-slate-950 text-white p-6">
+            <div class="flex flex-col lg:flex-row justify-between gap-5 lg:items-end">
+                <div>
+                    <h2 class="text-2xl font-extrabold">النتائج النهائية</h2>
+                    <p id="resultMeta" class="text-sm text-slate-400 mt-1">-</p>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3 min-w-[300px]">
+                    <div class="rounded-2xl bg-white/10 p-4 text-center">
+                        <div class="text-xs text-slate-400">الإجمالي</div>
+                        <div id="statTotal" class="text-2xl font-extrabold">0</div>
+                    </div>
+                    <div class="rounded-2xl bg-emerald-500/20 border border-emerald-400/30 p-4 text-center">
+                        <div class="text-xs text-emerald-200">نشطة</div>
+                        <div id="statActive" class="text-2xl font-extrabold text-emerald-300">0</div>
+                    </div>
+                    <div class="rounded-2xl bg-red-500/20 border border-red-400/30 p-4 text-center">
+                        <div class="text-xs text-red-200">غير مستخدمة</div>
+                        <div id="statUnused" class="text-2xl font-extrabold text-red-300">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <button id="exportBtn"
+                    class="mt-5 px-5 py-2.5 rounded-xl bg-white text-slate-950 font-extrabold hover:bg-slate-100">
+                تصدير Excel
+            </button>
+        </div>
+
+        <div class="table-wrap bg-white">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr>
+                        <th class="px-4 py-3 text-right">#</th>
+                        <th class="px-4 py-3 text-right">Username</th>
+                        <th class="px-4 py-3 text-right">Password</th>
+                        <th class="px-4 py-3 text-right">Creation Date</th>
+                        <th class="px-4 py-3 text-right">Package</th>
+                        <th class="px-4 py-3 text-right">First Connection</th>
+                        <th class="px-4 py-3 text-right">Consumption</th>
+                        <th class="px-4 py-3 text-right">Status</th>
+                    </tr>
+                </thead>
+                <tbody id="resultsBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+        </div>
+    </section>
+
+</main>
+
+<!-- Loading -->
+<div id="loadingOverlay" class="hidden fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-[999] items-center justify-center">
+    <div class="bg-white rounded-3xl p-8 text-center shadow-2xl w-[90%] max-w-sm">
+        <div class="loader mx-auto mb-4"></div>
+        <h3 id="loadingTitle" class="text-xl font-extrabold text-slate-900">جاري المعالجة</h3>
+        <p id="loadingText" class="text-sm text-slate-500 mt-1">يرجى الانتظار</p>
+    </div>
+</div>
+
+<script>
+/* =========================
+   GLOBAL STATE
+========================= */
+const App = {
+    originalRows: [],
+    rows: [],
+    headers: [],
+    hasHeader: true,
+
+    config: {
+        user: null,
+        date: null,
+        package: null,
+        firstConn: null,
+        consumption: null
+    },
+
+    dateMin: null,
+    dateMax: null,
+
+    filteredRecords: [],
+    passwordMap: new Map(),
+    results: []
+};
+
+/* =========================
+   INIT
+========================= */
+document.addEventListener("DOMContentLoaded", () => {
+    if (typeof XLSX === "undefined") {
+        alert("مكتبة Excel لم يتم تحميلها. تأكد من الاتصال بالإنترنت.");
+    }
+
+    document.getElementById("mainFileInput").addEventListener("change", handleMainFile);
+    document.getElementById("toggleHeaderBtn").addEventListener("click", toggleHeaderMode);
+
+    [
+        "userCol",
+        "dateCol",
+        "packageCol",
+        "firstConnCol",
+        "consumptionCol"
+    ].forEach(id => {
+        document.getElementById(id).addEventListener("change", handleConfigChange);
+    });
+
+    document.getElementById("dateFrom").addEventListener("change", updateDatePreview);
+    document.getElementById("dateTo").addEventListener("change", updateDatePreview);
+
+    document.querySelectorAll(".quick-date").forEach(btn => {
+        btn.addEventListener("click", () => setQuickDate(btn.dataset.range));
+    });
+
+    document.getElementById("applyConfigBtn").addEventListener("click", applyConfig);
+    document.getElementById("passwordFilesInput").addEventListener("change", handlePasswordFiles);
+    document.getElementById("runBtn").addEventListener("click", runDiagnosis);
+    document.getElementById("exportBtn").addEventListener("click", exportExcel);
+});
+
+/* =========================
+   FILE READERS
+========================= */
+async function handleMainFile(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    showLoading("قراءة الملف الرئيسي", file.name);
+
+    try {
+        const rows = await readAnyFile(file);
+        if (!rows.length) throw new Error("الملف فارغ أو غير قابل للقراءة.");
+
+        App.originalRows = rows;
+        App.hasHeader = true;
+        buildDataFromOriginalRows();
+
+        document.getElementById("mainFileInfo").classList.remove("hidden");
+        document.getElementById("mainFileName").textContent = file.name;
+        document.getElementById("mainFileRows").textContent =
+            `${App.rows.length} صف بيانات | ${App.headers.length} عمود`;
+
+        renderAnalysis();
+        document.getElementById("analysisSection").classList.remove("hidden");
+
+        hideLoading();
+
+        setTimeout(() => {
+            document.getElementById("analysisSection").scrollIntoView({ behavior: "smooth" });
+        }, 100);
+
+    } catch (err) {
+        hideLoading();
+        alert("خطأ في قراءة الملف: " + err.message);
+        console.error(err);
+    }
+}
+
+function buildDataFromOriginalRows() {
+    if (App.hasHeader) {
+        App.headers = App.originalRows[0].map((v, i) => cleanCell(v) || `عمود ${i + 1}`);
+        App.rows = App.originalRows.slice(1);
+    } else {
+        const maxCols = Math.max(...App.originalRows.map(r => r.length), 0);
+        App.headers = Array.from({ length: maxCols }, (_, i) => `عمود ${i + 1}`);
+        App.rows = App.originalRows;
+    }
+}
+
+function toggleHeaderMode() {
+    App.hasHeader = !App.hasHeader;
+    buildDataFromOriginalRows();
+
+    document.getElementById("toggleHeaderBtn").textContent =
+        App.hasHeader ? "استخدام الصف الأول كبيانات" : "استخدام الصف الأول كعناوين";
+
+    document.getElementById("mainFileRows").textContent =
+        `${App.rows.length} صف بيانات | ${App.headers.length} عمود`;
+
+    renderAnalysis();
+}
+
+async function readAnyFile(file) {
+    const ext = file.name.split(".").pop().toLowerCase();
+
+    if (ext === "pdf") {
+        return await readPDF(file);
+    }
+
+    if (ext === "txt") {
+        const text = await file.text();
+        return parseTextRows(text);
+    }
+
+    if (ext === "csv") {
+        const text = await file.text();
+        const wb = XLSX.read(text, { type: "string" });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        return XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+    }
+
+    const buffer = await file.arrayBuffer();
+    const wb = XLSX.read(buffer, { type: "array" });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    return XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false });
+}
+
+async function readPDF(file) {
+    if (typeof pdfjsLib === "undefined") {
+        throw new Error("مكتبة PDF غير متاحة.");
+    }
+
+    const buffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+
+    let text = "";
+    for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        text += content.items.map(item => item.str).join(" ") + "\n";
+    }
+
+    return parseTextRows(text);
+}
+
+function parseTextRows(text) {
+    return text
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(line => {
+            if (line.includes(",")) return line.split(",").map(cleanCell);
+            if (line.includes("\t")) return line.split("\t").map(cleanCell);
+            return line.split(/\s{2,}/).map(cleanCell).filter(Boolean);
+        });
+}
+
+/* =========================
+   ANALYSIS UI
+========================= */
+function renderAnalysis() {
+    renderColumnBadges();
+    fillSelects();
+    renderPreviewTable();
+    resetConfigUI();
+}
+
+function renderColumnBadges() {
+    const container = document.getElementById("columnsBadges");
+    container.innerHTML = "";
+
+    App.headers.forEach((h, i) => {
+        const span = document.createElement("span");
+        span.className = "pill bg-slate-100 text-slate-700 border border-slate-200";
+        span.textContent = `${i + 1}. ${h}`;
+        container.appendChild(span);
+    });
+}
+
+function fillSelects() {
+    const selects = [
+        { id: "userCol", placeholder: "اختر عمود المستخدم", ignore: false },
+        { id: "dateCol", placeholder: "بدون فلترة تاريخ", ignore: false },
+        { id: "packageCol", placeholder: "بدون حزمة", ignore: false },
+        { id: "firstConnCol", placeholder: "اختر عمود تاريخ أول اتصال", ignore: true },
+        { id: "consumptionCol", placeholder: "اختر عمود الاستهلاك", ignore: true }
+    ];
+
+    selects.forEach(item => {
+        const sel = document.getElementById(item.id);
+        sel.innerHTML = "";
+
+        const first = document.createElement("option");
+        first.value = "";
+        first.textContent = item.placeholder;
+        sel.appendChild(first);
+
+        if (item.ignore) {
+            const ig = document.createElement("option");
+            ig.value = "__IGNORE__";
+            ig.textContent = "تجاهل الشرط";
+            sel.appendChild(ig);
+        }
+
+        App.headers.forEach((h, i) => {
+            const opt = document.createElement("option");
+            opt.value = i;
+            opt.textContent = `${i + 1}. ${h}`;
+            sel.appendChild(opt);
+        });
+    });
+}
+
+function renderPreviewTable() {
+    const head = document.getElementById("previewHead");
+    const body = document.getElementById("previewBody");
+
+    head.innerHTML = `
+        <tr>
+            ${App.headers.map(h => `<th class="px-4 py-3 text-right">${escapeHtml(h)}</th>`).join("")}
+        </tr>
+    `;
+
+    body.innerHTML = "";
+
+    App.rows.slice(0, 10).forEach(row => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = App.headers.map((_, i) => `
+            <td class="px-4 py-2 whitespace-nowrap">${escapeHtml(row[i] ?? "-")}</td>
+        `).join("");
+        body.appendChild(tr);
+    });
+}
+
+function resetConfigUI() {
+    App.config = {
+        user: null,
+        date: null,
+        package: null,
+        firstConn: null,
+        consumption: null
+    };
+
+    document.getElementById("dateBox").classList.add("hidden");
+    document.getElementById("packageStats").classList.add("hidden");
+    document.getElementById("applyConfigBtn").disabled = true;
+}
+
+/* =========================
+   CONFIG
+========================= */
+function handleConfigChange() {
+    App.config.user = readSelectValue("userCol");
+    App.config.date = readSelectValue("dateCol");
+    App.config.package = readSelectValue("packageCol");
+    App.config.firstConn = readSelectValue("firstConnCol");
+    App.config.consumption = readSelectValue("consumptionCol");
+
+    if (App.config.date !== null && App.config.date !== "__IGNORE__") {
+        document.getElementById("dateBox").classList.remove("hidden");
+        detectDateRange();
+        updateDatePreview();
+    } else {
+        document.getElementById("dateBox").classList.add("hidden");
+    }
+
+    if (App.config.package !== null && App.config.package !== "__IGNORE__") {
+        renderPackageStats();
+    } else {
+        document.getElementById("packageStats").classList.add("hidden");
+    }
+
+    document.getElementById("applyConfigBtn").disabled = App.config.user === null;
+}
+
+function readSelectValue(id) {
+    const v = document.getElementById(id).value;
+    if (v === "") return null;
+    if (v === "__IGNORE__") return "__IGNORE__";
+    return Number(v);
+}
+
+function detectDateRange() {
+    const dates = [];
+
+    App.rows.forEach(row => {
+        const d = parseDateSafe(row[App.config.date]);
+        if (d) dates.push(d.getTime());
+    });
+
+    if (!dates.length) {
+        App.dateMin = null;
+        App.dateMax = null;
+        return;
+    }
+
+    dates.sort((a, b) => a - b);
+    App.dateMin = new Date(dates[0]);
+    App.dateMax = new Date(dates[dates.length - 1]);
+
+    document.getElementById("dateFrom").value = toInputDate(App.dateMin);
+    document.getElementById("dateTo").value = toInputDate(App.dateMax);
+}
+
+function setQuickDate(type) {
+    const now = new Date();
+    let from = new Date();
+
+    if (type === "week") {
+        from.setDate(now.getDate() - 7);
+        document.getElementById("dateFrom").value = toInputDate(from);
+        document.getElementById("dateTo").value = toInputDate(now);
+    }
+
+    if (type === "month") {
+        from.setMonth(now.getMonth() - 1);
+        document.getElementById("dateFrom").value = toInputDate(from);
+        document.getElementById("dateTo").value = toInputDate(now);
+    }
+
+    if (type === "quarter") {
+        from.setMonth(now.getMonth() - 3);
+        document.getElementById("dateFrom").value = toInputDate(from);
+        document.getElementById("dateTo").value = toInputDate(now);
+    }
+
+    if (type === "all") {
+        if (App.dateMin && App.dateMax) {
+            document.getElementById("dateFrom").value = toInputDate(App.dateMin);
+            document.getElementById("dateTo").value = toInputDate(App.dateMax);
+        }
+    }
+
+    updateDatePreview();
+}
+
+function updateDatePreview() {
+    if (App.config.date === null) return;
+
+    const from = getDateInput("dateFrom", false);
+    const to = getDateInput("dateTo", true);
+
+    let count = 0;
+
+    App.rows.forEach(row => {
+        const d = parseDateSafe(row[App.config.date]);
+        if (!d) return;
+
+        if ((!from || d >= from) && (!to || d <= to)) {
+            count++;
+        }
+    });
+
+    document.getElementById("datePreviewCount").textContent =
+        `سيتم اختيار ${count} سجل ضمن الفترة`;
+}
+
+function renderPackageStats() {
+    const box = document.getElementById("packageStats");
+    box.innerHTML = "";
+    box.classList.remove("hidden");
+
+    const map = new Map();
+
+    App.rows.forEach(row => {
+        const val = cleanCell(row[App.config.package]) || "فارغ";
+        map.set(val, (map.get(val) || 0) + 1);
+    });
+
+    [...map.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .forEach(([name, count]) => {
+            const div = document.createElement("div");
+            div.className = "flex justify-between bg-purple-50 rounded-lg px-2 py-1";
+            div.innerHTML = `
+                <span class="truncate">${escapeHtml(name)}</span>
+                <strong>${count}</strong>
+            `;
+            box.appendChild(div);
+        });
+}
+
+function applyConfig() {
+    if (App.config.user === null) {
+        alert("اختر عمود المستخدم أولًا.");
+        return;
+    }
+
+    const from = App.config.date !== null ? getDateInput("dateFrom", false) : null;
+    const to = App.config.date !== null ? getDateInput("dateTo", true) : null;
+
+    App.filteredRecords = [];
+
+    App.rows.forEach((row, index) => {
+        let inDateRange = true;
+
+        if (App.config.date !== null) {
+            const d = parseDateSafe(row[App.config.date]);
+
+            if (!d) {
+                inDateRange = false;
+            } else {
+                if (from && d < from) inDateRange = false;
+                if (to && d > to) inDateRange = false;
+            }
+        }
+
+        if (!inDateRange) return;
+
+        const username = cleanCell(row[App.config.user]);
+        if (!username) return;
+
+        App.filteredRecords.push({
+            index,
+            row,
+            username,
+            createDate: App.config.date !== null ? row[App.config.date] : "",
+            package: App.config.package !== null ? row[App.config.package] : "",
+            firstConn: (
+                App.config.firstConn !== null &&
+                App.config.firstConn !== "__IGNORE__"
+            ) ? row[App.config.firstConn] : "",
+            consumption: (
+                App.config.consumption !== null &&
+                App.config.consumption !== "__IGNORE__"
+            ) ? row[App.config.consumption] : ""
+        });
+    });
+
+    if (!App.filteredRecords.length) {
+        alert("لا توجد بيانات مطابقة للشروط الحالية.");
+        return;
+    }
+
+    document.getElementById("passwordSection").classList.remove("hidden");
+
+    setTimeout(() => {
+        document.getElementById("passwordSection").scrollIntoView({ behavior: "smooth" });
+    }, 100);
+}
+
+/* =========================
+   PASSWORD FILES
+========================= */
+async function handlePasswordFiles(e) {
+    const files = [...e.target.files];
+    if (!files.length) return;
+
+    showLoading("قراءة ملفات كلمات المرور", `${files.length} ملف`);
+
+    try {
+        for (const file of files) {
+            const rows = await readAnyFile(file);
+            const pairs = extractPasswordPairs(rows);
+
+            pairs.forEach(pair => {
+                if (pair.user && !App.passwordMap.has(pair.user)) {
+                    App.passwordMap.set(pair.user, pair.pass || "");
+                }
+            });
+
+            addPasswordFileToList(file.name, pairs.length);
+        }
+
+        document.getElementById("runBtn").disabled =
+            !(App.filteredRecords.length && App.passwordMap.size);
+
+        hideLoading();
+
+    } catch (err) {
+        hideLoading();
+        alert("خطأ في قراءة ملف الباسورد: " + err.message);
+        console.error(err);
+    }
+}
+
+function extractPasswordPairs(rows) {
+    if (!rows.length) return [];
+
+    let start = 0;
+    const first = rows[0].map(x => String(x).toLowerCase()).join(" ");
+    if (
+        first.includes("user") ||
+        first.includes("username") ||
+        first.includes("pass") ||
+        first.includes("password")
+    ) {
+        start = 1;
+    }
+
+    const pairs = [];
+
+    rows.slice(start).forEach(row => {
+        const user = cleanCell(row[0]);
+        const pass = cleanCell(row[1]);
+        if (user) pairs.push({ user, pass });
+    });
+
+    return pairs;
+}
+
+function addPasswordFileToList(name, count) {
+    const list = document.getElementById("passwordFilesList");
+    list.classList.remove("hidden");
+
+    const div = document.createElement("div");
+    div.className = "flex justify-between rounded-xl bg-white border border-violet-200 px-4 py-2 text-sm";
+    div.innerHTML = `
+        <span class="font-bold text-violet-800">${escapeHtml(name)}</span>
+        <span class="text-violet-600">${count} سجل</span>
+    `;
+    list.appendChild(div);
+}
+
+/* =========================
+   DIAGNOSIS
+========================= */
+function runDiagnosis() {
+    showLoading("جاري المطابقة والتشخيص", "تحليل الشروط النهائية");
+
+    setTimeout(() => {
+        App.results = App.filteredRecords.map((rec, i) => {
+            const password = App.passwordMap.get(rec.username) || "";
+
+            const connEmpty = (
+                App.config.firstConn !== "__IGNORE__" &&
+                isEmptyValue(rec.firstConn)
+            );
+
+            const consZero = (
+                App.config.consumption !== "__IGNORE__" &&
+                isEmptyOrZero(rec.consumption)
+            );
+
+            const isUnused = connEmpty && consZero;
+
+            return {
+                no: i + 1,
+                username: rec.username,
+                password,
+                createDate: rec.createDate || "",
+                package: rec.package || "",
+                firstConn: rec.firstConn || "",
+                consumption: rec.consumption || "",
+                isUnused,
+                hasPassword: !!password
+            };
+        });
+
+        renderResults();
+        document.getElementById("resultsSection").classList.remove("hidden");
+
+        hideLoading();
+
+        setTimeout(() => {
+            document.getElementById("resultsSection").scrollIntoView({ behavior: "smooth" });
+        }, 100);
+
+    }, 500);
+}
+
+function renderResults() {
+    const body = document.getElementById("resultsBody");
+    body.innerHTML = "";
+
+    const total = App.results.length;
+    const unused = App.results.filter(r => r.isUnused).length;
+    const active = App.results.filter(r => !r.isUnused && r.hasPassword).length;
+
+    document.getElementById("statTotal").textContent = total;
+    document.getElementById("statUnused").textContent = unused;
+    document.getElementById("statActive").textContent = active;
+
+    document.getElementById("resultMeta").textContent =
+        `تم تحليل ${total} بطاقة | غير مستخدمة: ${unused}`;
+
+    App.results.forEach(r => {
+        const tr = document.createElement("tr");
+        if (r.isUnused) tr.classList.add("unused-row");
+
+        tr.innerHTML = `
+            <td class="px-4 py-3">${r.no}</td>
+            <td class="px-4 py-3 font-mono font-bold">${escapeHtml(r.username)}</td>
+            <td class="px-4 py-3 font-mono">${escapeHtml(r.password || "-")}</td>
+            <td class="px-4 py-3">${escapeHtml(r.createDate || "-")}</td>
+            <td class="px-4 py-3">
+                <span class="pill bg-purple-100 text-purple-700">
+                    ${escapeHtml(r.package || "-")}
+                </span>
+            </td>
+            <td class="px-4 py-3">${escapeHtml(r.firstConn || "-")}</td>
+            <td class="px-4 py-3">${escapeHtml(r.consumption || "-")}</td>
+            <td class="px-4 py-3">
+                ${
+                    r.isUnused
+                        ? `<span class="badge-unused">غير مستخدمة</span>`
+                        : r.hasPassword
+                            ? `<span class="badge-active">نشطة</span>`
+                            : `<span class="badge-missing">بدون باسورد</span>`
+                }
+            </td>
+        `;
+
+        body.appendChild(tr);
+    });
+}
+
+/* =========================
+   EXPORT
+========================= */
+function exportExcel() {
+    if (!App.results.length) {
+        alert("لا توجد نتائج للتصدير.");
+        return;
+    }
+
+    const data = App.results.map(r => ({
+        "#": r.no,
+        "Username": r.username,
+        "Password": r.password,
+        "Creation_Date": r.createDate,
+        "Package": r.package,
+        "First_Connection": r.firstConn,
+        "Consumption": r.consumption,
+        "Card_Status": r.isUnused ? "غير مستخدمة" : (r.hasPassword ? "نشطة" : "بدون باسورد")
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(data);
+    ws["!cols"] = [
+        { wch: 6 },
+        { wch: 24 },
+        { wch: 24 },
+        { wch: 18 },
+        { wch: 22 },
+        { wch: 22 },
+        { wch: 16 },
+        { wch: 18 }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Diagnosis");
+
+    XLSX.writeFile(
+        wb,
+        `Cards_Diagnosis_${new Date().toISOString().slice(0,10)}.xlsx`
+    );
+}
+
+/* =========================
+   HELPERS
+========================= */
+function cleanCell(v) {
+    if (v === null || v === undefined) return "";
+    return String(v).trim();
+}
+
+function escapeHtml(v) {
+    return cleanCell(v)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function isEmptyValue(v) {
+    const s = cleanCell(v).toLowerCase();
+    return (
+        s === "" ||
+        s === "-" ||
+        s === "--" ||
+        s === "---" ||
+        s === "null" ||
+        s === "none" ||
+        s === "0000-00-00"
+    );
+}
+
+function isEmptyOrZero(v) {
+    const s = cleanCell(v).toLowerCase();
+    if (isEmptyValue(s)) return true;
+
+    const n = Number(s.replace(/[^\d.-]/g, ""));
+    return !isNaN(n) && n === 0;
+}
+
+function parseDateSafe(v) {
+    if (v instanceof Date && !isNaN(v)) return v;
+
+    if (typeof v === "number" && v > 20000) {
+        const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+        return new Date(excelEpoch.getTime() + v * 86400000);
+    }
+
+    const s = cleanCell(v);
+    if (!s) return null;
+
+    let d = new Date(s);
+    if (!isNaN(d.getTime())) return d;
+
+    const m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+    if (m) {
+        const day = Number(m[1]);
+        const month = Number(m[2]) - 1;
+        let year = Number(m[3]);
+        if (year < 100) year += 2000;
+
+        d = new Date(year, month, day);
+        if (!isNaN(d.getTime())) return d;
+    }
+
+    return null;
+}
+
+function toInputDate(d) {
+    return d.toISOString().slice(0, 10);
+}
+
+function getDateInput(id, endOfDay) {
+    const v = document.getElementById(id).value;
+    if (!v) return null;
+    return new Date(v + (endOfDay ? "T23:59:59" : "T00:00:00"));
+}
+
+function showLoading(title, text) {
+    document.getElementById("loadingTitle").textContent = title || "جاري المعالجة";
+    document.getElementById("loadingText").textContent = text || "";
+    document.getElementById("loadingOverlay").classList.remove("hidden");
+    document.getElementById("loadingOverlay").classList.add("flex");
+}
+
+function hideLoading() {
+    document.getElementById("loadingOverlay").classList.add("hidden");
+    document.getElementById("loadingOverlay").classList.remove("flex");
+}
+</script>
+
+</body>
+</html>
